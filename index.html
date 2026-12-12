@@ -88,6 +88,7 @@ canvas{display:block}
 .tg{display:flex;justify-content:space-between;align-items:center;min-height:44px;cursor:pointer}
 .tg input{width:22px;height:22px;accent-color:var(--acc)}
 #panel p{color:var(--dim);margin:6px 0;font-size:14px}
+#panel .brow{display:flex;gap:6px;flex-wrap:wrap}#panel .brow button{flex:1 1 auto}#panel button:disabled{opacity:.45;cursor:default}
 #panel kbd{background:rgba(255,255,255,.1);border-radius:6px;padding:1px 6px;font-family:inherit}
 </style>
 <aside id="panel" aria-label="Graphics settings">
@@ -113,11 +114,18 @@ canvas{display:block}
   <div class="row"><label for="flies">Night lights</label><output id="flieso"></output><input id="flies" type="range" min="0" max="800" step="20"></div>
   <div class="row"><label for="speed">Time speed</label><output id="speedo"></output><input id="speed" type="range" min="1" max="120" step="1"></div>
   <label class="tg">Ambient sound <input id="snd" type="checkbox"></label>
+  <h3>Music</h3>
+  <div class="row"><span>Background track</span><output id="mname">None loaded</output></div>
+  <div class="brow"><button id="mload">Load track</button><button id="mplay" disabled>Play</button><button id="mclear">Remove</button></div>
+  <input id="mfile" type="file" accept="audio/*" hidden>
+  <div class="row"><label for="vol">Music volume</label><output id="volo"></output><input id="vol" type="range" min="0" max="1" step="0.01"></div>
+  <p>Pick an audio file from this device, or drop one onto the page. It plays on a loop and is saved in this browser so it comes back next visit. It is never uploaded.</p>
   <h3>Controls</h3>
   <p><b>Desktop</b>: drag or click to look, <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to walk, <kbd>Shift</kbd> to run, <kbd>T</kbd> plays time, <kbd>[</kbd> <kbd>]</kbd> step time, <kbd>H</kbd> hides the UI.</p>
   <p><b>Phone and tablet</b>: joystick on the left to walk, drag anywhere else to look.</p>
   <p><b>VR headset</b>: left stick walks, right stick snap-turns, right trigger moves time forward an hour, left trigger moves it back.</p>
   <p><b>Quest hand tracking</b>: put the controllers down. Pinch with your left hand to walk where it points. Pinch with your right hand to aim the arc, then let go to teleport. Turn your left palm toward your face to open the wrist menu, then poke its buttons with your right index finger. With controllers, hold the left grip to open the same menu.</p>
+  <p><b>Music</b>: load a track under Music in this panel. In VR, the wrist menu has music play, pause and volume buttons.</p>
   <p><b>Cardboard</b>: split-screen for phone viewers. Tilt to look where motion sensors are allowed, otherwise drag. Hold the screen to walk.</p>
 </aside>
 
@@ -162,7 +170,7 @@ const PRE={
  ultra:{scale:1,shadow:4096,grass:140000,cloudq:6,tex:1024,terr:1,bloom:true,ao:true,aa:true,env:true,fx:true,flies:420,xr:1.2,ext:55},
  max:{scale:1.5,shadow:8192,grass:300000,cloudq:8,tex:2048,terr:.7,bloom:true,ao:true,aa:true,env:true,fx:true,flies:600,xr:1.4,ext:65}};
 const ua=navigator.userAgent, isQuest=/OculusBrowser|Quest|Pico/i.test(ua), isMobile=isQuest||/Android|iPhone|iPad|Mobile/i.test(ua)||(navigator.maxTouchPoints>1&&/Mac/.test(ua));
-let S=Object.assign({q:isMobile?'medium':'high'},PRE[isMobile?'medium':'high'],{clouds:.45,fog:.35,speed:10,tod:18.1,snd:false});
+let S=Object.assign({q:isMobile?'medium':'high'},PRE[isMobile?'medium':'high'],{clouds:.45,fog:.35,speed:10,tod:18.1,snd:false,vol:.5,music:true});
 const KEY='rail-ruins-v1';
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s)Object.assign(S,s)}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
@@ -606,14 +614,15 @@ function updateHands(dt,now){const on=renderer.xr.isPresenting;
  updateWrist(on,now)}
 
 /* wrist menu: turn your left palm toward your face (or hold left grip on a controller), poke with the right index finger */
-const wpC=document.createElement('canvas');wpC.width=512;wpC.height=320;const wpX=wpC.getContext('2d'),wpT=new THREE.CanvasTexture(wpC);wpT.colorSpace=THREE.SRGBColorSpace;
-const WP_W=.2,WP_H=.125,wp=new THREE.Mesh(new THREE.PlaneGeometry(WP_W,WP_H),new THREE.MeshBasicMaterial({map:wpT,transparent:true,toneMapped:false,depthTest:false}));wp.renderOrder=20;wp.visible=false;scene.add(wp);
+const wpC=document.createElement('canvas');wpC.width=512;wpC.height=430;const wpX=wpC.getContext('2d'),wpT=new THREE.CanvasTexture(wpC);wpT.colorSpace=THREE.SRGBColorSpace;
+const WP_W=.2,WP_H=.2*430/512,wp=new THREE.Mesh(new THREE.PlaneGeometry(WP_W,WP_H),new THREE.MeshBasicMaterial({map:wpT,transparent:true,toneMapped:false,depthTest:false}));wp.renderOrder=20;wp.visible=false;scene.add(wp);
 const QS=['low','medium','high','ultra','max'];
 const WB=[{l:'Turn\nleft',a:()=>snapTurn(Math.PI/6)},{l:'Turn\nright',a:()=>snapTurn(-Math.PI/6)},{l:()=>playing?'Pause\ntime':'Play\ntime',a:togglePlay},
- {l:'−1 hour',a:()=>setTod(S.tod-1)},{l:'+1 hour',a:()=>setTod(S.tod+1)},{l:()=>'Quality\n'+S.q,a:()=>setPreset(QS[(QS.indexOf(S.q)+1)%5])}];
+ {l:'−1 hour',a:()=>setTod(S.tod-1)},{l:'+1 hour',a:()=>setTod(S.tod+1)},{l:()=>'Quality\n'+S.q,a:()=>setPreset(QS[(QS.indexOf(S.q)+1)%5])},
+ {l:()=>!bgmURL?'No music\nloaded':bgm.paused?'Music\nplay':'Music\npause',a:()=>{if(bgmURL)playBgm(bgm.paused)}},{l:'Volume\n−',a:()=>setVol(S.vol-.1)},{l:()=>'Volume +\n'+Math.round(S.vol*100)+'%',a:()=>setVol(S.vol+.1)}];
 let wpVis=false,wpHot=-1,wpPress=-1,wpDraw=0;
 const wbRect=i=>[10+(i%3)*167,96+(i/3|0)*110,158,100];
-function drawWP(){const x=wpX;x.clearRect(0,0,512,320);x.fillStyle='rgba(14,16,42,.92)';x.beginPath();x.roundRect(0,0,512,320,28);x.fill();x.textBaseline='middle';
+function drawWP(){const x=wpX;x.clearRect(0,0,512,430);x.fillStyle='rgba(14,16,42,.92)';x.beginPath();x.roundRect(0,0,512,430,28);x.fill();x.textBaseline='middle';
  x.fillStyle='#eef0ff';x.font='700 46px "Zen Maru Gothic",sans-serif';x.fillText($('tlabel').textContent,22,50);x.fillStyle='#aab0d6';x.font='500 28px "Zen Maru Gothic",sans-serif';x.fillText($('tphase').textContent,172,52);
  WB.forEach((b,i)=>{const [X,Y,W,Hh]=wbRect(i),act=i===wpHot||i===wpPress;x.fillStyle=i===wpPress?'#ffd0de':i===wpHot?'#ff9fbb':'rgba(255,255,255,.1)';x.beginPath();x.roundRect(X,Y,W,Hh,18);x.fill();
   x.fillStyle=act?'#2a1030':'#eef0ff';x.font='700 27px "Zen Maru Gothic",sans-serif';x.textAlign='center';const ls=(typeof b.l==='function'?b.l():b.l).split('\n');ls.forEach((t,k)=>x.fillText(t,X+W/2,Y+Hh/2+(k-(ls.length-1)/2)*32));x.textAlign='left'});wpT.needsUpdate=true}
@@ -625,7 +634,7 @@ function updateWrist(on,now){let anchor=null,poke=null;if(!on){wp.visible=false;
  if(R)poke=jw(R,'index-finger-tip',new V3());else{const rc=CTRL.find(c=>c.userData.src&&!c.userData.src.hand&&c.userData.src.handedness==='right');if(rc)poke=rc.getWorldPosition(new V3())}
  wp.visible=!!anchor;if(!anchor){wpHot=wpPress=-1;return}
  wp.position.copy(anchor);wp.position.y+=.12;wp.lookAt(headW);
- let hot=-1;if(poke){const lp=wp.worldToLocal(poke);const px=(lp.x/WP_W+.5)*512,py=(.5-lp.y/WP_H)*320;
+ let hot=-1;if(poke){const lp=wp.worldToLocal(poke);const px=(lp.x/WP_W+.5)*512,py=(.5-lp.y/WP_H)*430;
   if(Math.abs(lp.z)<.04)hot=WB.findIndex((b,i)=>{const [X,Y,W,Hh]=wbRect(i);return px>=X&&px<=X+W&&py>=Y&&py<=Y+Hh});
   if(R){if(hot>=0&&lp.z<.008&&wpPress<0)pressWP(hot);else if(wpPress>=0&&(lp.z>.025||hot<0))wpPress=-1}}
  if(!R&&wpPress>=0&&now-wpDraw>250)wpPress=-1;
@@ -662,6 +671,24 @@ for(const k of ['scale','grass','cloudq','clouds','fog','flies','speed'])$(k).ad
 $('shadow').onchange=e=>{S.shadow=+e.target.value;applySettings()};$('terr').onchange=e=>{S.terr=+e.target.value;applySettings()};$('tex').onchange=async e=>{S.tex=+e.target.value;await rebuildTex();save()};
 for(const k of ['bloom','ao','aa','env','fx'])$(k).onchange=e=>{S[k]=e.target.checked;applySettings()};
 $('snd').onchange=e=>{S.snd=e.target.checked;sound(S.snd);save()};
+
+/* background music: a track loaded from this device, kept in IndexedDB */
+const bgm=new Audio();bgm.loop=true;bgm.preload='auto';let bgmURL=null;
+function idb(){return new Promise((res,rej)=>{const r=indexedDB.open('rail-ruins',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+async function idbPut(k,val){const db=await idb();return new Promise((res,rej)=>{const t=db.transaction('f','readwrite');t.objectStore('f').put(val,k);t.oncomplete=res;t.onerror=()=>rej(t.error)})}
+async function idbGet(k){const db=await idb();return new Promise((res,rej)=>{const q=db.transaction('f').objectStore('f').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}
+function syncMusic(){$('mplay').textContent=bgm.paused?'Play':'Pause';$('mplay').disabled=!bgmURL}
+function setTrack(blob,name){if(bgmURL)URL.revokeObjectURL(bgmURL);bgmURL=blob?URL.createObjectURL(blob):null;if(bgmURL)bgm.src=bgmURL;else bgm.removeAttribute('src');$('mname').textContent=blob?name:'None loaded';syncMusic()}
+function setVol(x){S.vol=Math.round(Math.max(0,Math.min(1,x))*100)/100;bgm.volume=S.vol;$('vol').value=S.vol;$('volo').textContent=Math.round(S.vol*100)+'%';save()}
+async function playBgm(on){S.music=on;save();if(on&&bgmURL){try{await bgm.play()}catch(e){}}else bgm.pause();syncMusic()}
+async function loadTrack(f){if(!f)return;const name=f.name.replace(/\.[^.]+$/,'');setTrack(f,name);try{await idbPut('bgm',{blob:f,name})}catch(e){toast('Playing now, but this browser would not save the track for next time.')}playBgm(true)}
+bgm.addEventListener('play',syncMusic);bgm.addEventListener('pause',syncMusic);
+$('mload').onclick=()=>$('mfile').click();$('mfile').onchange=e=>{loadTrack(e.target.files[0]);e.target.value=''};
+$('mplay').onclick=()=>playBgm(bgm.paused);$('mclear').onclick=async()=>{bgm.pause();setTrack(null);try{await idbPut('bgm',null)}catch(e){}};
+$('vol').addEventListener('input',e=>setVol(+e.target.value));
+addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();const f=[...(e.dataTransfer?e.dataTransfer.files:[])].find(f=>/^audio\//.test(f.type)||/\.(mp3|ogg|wav|m4a|aac|flac)$/i.test(f.name));if(f)loadTrack(f)});
+const resumeBgm=()=>{if(S.music&&bgmURL&&bgm.paused)bgm.play().catch(()=>{})};addEventListener('pointerdown',resumeBgm);addEventListener('keydown',resumeBgm);
+setVol(S.vol??.5);(async()=>{try{const r=await idbGet('bgm');if(r&&r.blob)setTrack(r.blob,r.name)}catch(e){}})();
 
 /* ambient sound */
 let AC=null,crTimer=null,windG=null;
