@@ -105,6 +105,7 @@ canvas{display:block}
   <div class="row"><label for="tex">Textures</label><select id="tex"><option value="512">512</option><option value="1024">1K</option><option value="2048">2K</option></select></div>
   <div class="row"><label for="terr">Terrain mesh</label><select id="terr"><option value="2.5">Coarse</option><option value="1.6">Normal</option><option value="1">Fine</option><option value="0.7">Very fine</option></select></div>
   <div class="row"><label for="xrs">VR resolution</label><output id="xrso"></output><input id="xrs" type="range" min="0.7" max="1.8" step="0.05"></div>
+  <div class="row"><label for="hand">Hand skin tone</label><select id="hand"><option value="light">Light</option><option value="medium">Medium</option><option value="tan">Tan</option><option value="deep">Deep</option></select></div>
   <p>VR resolution applies the next time you enter VR. Quest 3 starts at 140%.</p>
   <label class="tg">Bloom glow <input id="bloom" type="checkbox"></label>
   <label class="tg">Ambient occlusion <input id="ao" type="checkbox"></label>
@@ -130,7 +131,7 @@ canvas{display:block}
   <p><b>Desktop</b>: drag or click to look, <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to walk, <kbd>Shift</kbd> to run, <kbd>T</kbd> plays time, <kbd>[</kbd> <kbd>]</kbd> step time, <kbd>H</kbd> hides the UI.</p>
   <p><b>Phone and tablet</b>: joystick on the left to walk, drag anywhere else to look.</p>
   <p><b>VR headset</b>: left stick walks, right stick snap-turns, right trigger moves time forward an hour, left trigger moves it back.</p>
-  <p><b>Quest hand tracking</b>: put the controllers down. Pinch with your left hand to walk where it points. Pinch with your right hand to aim the arc, then let go to teleport. Turn your left palm toward your face to open the wrist menu, then poke its buttons with your right index finger. With controllers, hold the left grip to open the same menu.</p>
+  <p><b>Quest hand tracking</b>: put the controllers down and your hands appear as skinned 3D hands that follow every finger. Pick a skin tone under Detail. Pinch with your left hand to walk where it points. Pinch with your right hand to aim the arc, then let go to teleport. Turn your left palm toward your face to open the wrist menu, then poke its buttons with your right index finger. With controllers, hold the left grip to open the same menu.</p>
   <p><b>Lighting</b>: shadows and ambient occlusion are baked. Shadows are redrawn only when the time changes or you walk a long way, so they cost almost nothing per frame.</p>
   <p><b>Weather</b>: Clear, Hazy, Overcast, Drizzle, Rain or Fog, from the Weather button or this panel. The cloud, haze and drizzle sliders fine-tune it. In VR the wrist menu has weather buttons on its bottom row.</p>
   <p><b>Music</b>: load a track under Music in this panel. In VR, the wrist menu has music play, pause and volume buttons.</p>
@@ -158,6 +159,7 @@ import {SMAAPass} from 'three/addons/postprocessing/SMAAPass.js';
 import {GTAOPass} from 'three/addons/postprocessing/GTAOPass.js';
 import {StereoEffect} from 'three/addons/effects/StereoEffect.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {XRHandModelFactory} from 'three/addons/webxr/XRHandModelFactory.js';
 {
 const $=id=>document.getElementById(id);
 const V3=THREE.Vector3, v=(x,y,z)=>new V3(x,y,z);
@@ -186,7 +188,7 @@ const PRE={
 const ua=navigator.userAgent, isQuest=/OculusBrowser|Quest|Pico/i.test(ua), isMobile=isQuest||/Android|iPhone|iPad|Mobile/i.test(ua)||(navigator.maxTouchPoints>1&&/Mac/.test(ua));
 const isQ3=/Quest 3/i.test(ua);
 const WX={clear:{clouds:.3,fog:.28,rain:0},hazy:{clouds:.42,fog:.62,rain:0},cloudy:{clouds:.84,fog:.42,rain:0},drizzle:{clouds:.86,fog:.5,rain:.3},rain:{clouds:.97,fog:.66,rain:.85},fog:{clouds:.55,fog:1,rain:0}},WXN=Object.keys(WX),WXL={clear:'Clear',hazy:'Hazy',cloudy:'Overcast',drizzle:'Drizzle',rain:'Rain',fog:'Fog'};
-let S=Object.assign({q:isMobile?'medium':'high'},PRE[isMobile?'medium':'high'],{weather:'clear',clouds:.3,fog:.28,rain:0,speed:10,tod:18.1,snd:false,vol:.5,music:true,xrs:isQ3?1.4:isQuest?1.1:1});
+let S=Object.assign({q:isMobile?'medium':'high'},PRE[isMobile?'medium':'high'],{hand:'medium',weather:'clear',clouds:.3,fog:.28,rain:0,speed:10,tod:18.1,snd:false,vol:.5,music:true,xrs:isQ3?1.4:isQuest?1.1:1});
 if(isQ3)Object.assign(S,PRE.high,{q:'high',grass:40000});
 const KEY='rail-ruins-v3';
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s)Object.assign(S,s)}catch(e){}
@@ -777,14 +779,18 @@ const JN=['wrist','thumb-metacarpal','thumb-phalanx-proximal','thumb-phalanx-dis
 for(const f of ['index-finger','middle-finger','ring-finger','pinky-finger'])JN.push(f+'-metacarpal',f+'-phalanx-proximal',f+'-phalanx-intermediate',f+'-phalanx-distal',f+'-tip');
 const BONES=[[0,1],[1,2],[2,3],[3,4]];for(let f=0;f<4;f++){const b=5+f*5;BONES.push([0,b]);for(let k=0;k<4;k++)BONES.push([b+k,b+k+1])}
 const handMat=new THREE.MeshStandardMaterial({color:0xe6ebff,emissive:0x262c5c,roughness:.45});
-const HANDS=[0,1].map(i=>{const h=renderer.xr.getHand(i);dolly.add(h);const js=new THREE.InstancedMesh(new THREE.SphereGeometry(1,10,8),handMat,25),bs=new THREE.InstancedMesh(new THREE.CylinderGeometry(1,1,1,8,1),handMat,BONES.length);
+const TONES={light:0xe9c7ad,medium:0xc28b68,tan:0x9a6a4c,deep:0x6e4632};
+const handSkin=new THREE.MeshStandardMaterial({color:TONES[S.hand]||TONES.medium,roughness:.62,metalness:0,emissive:0x120c10});
+let handMeshOK=false;
+const handFactory=new XRHandModelFactory(null,obj=>{handMeshOK=true;obj.traverse(o=>{if(o.isMesh){o.material=handSkin;o.castShadow=true;o.receiveShadow=true}})}).setPath('./hands/');
+const HANDS=[0,1].map(i=>{const h=renderer.xr.getHand(i);dolly.add(h);h.add(handFactory.createHandModel(h,'mesh'));const js=new THREE.InstancedMesh(new THREE.SphereGeometry(1,10,8),handMat,25),bs=new THREE.InstancedMesh(new THREE.CylinderGeometry(1,1,1,8,1),handMat,BONES.length);
  for(const m of [js,bs]){m.frustumCulled=false;m.visible=false;dolly.add(m)}const H={h,js,bs,side:null,pinch:false,src:null};
  h.addEventListener('connected',e=>{if(e.data.hand){H.src=e.data;H.side=e.data.handedness}});h.addEventListener('disconnected',()=>{H.src=null;H.pinch=false;js.visible=bs.visible=false});return H});
 const _a=new V3(),_b=new V3(),_c=new V3(),_o=new V3(),_d=new V3(),_t=new V3(),_mm=new THREE.Matrix4(),_qq=new THREE.Quaternion(),_ss=new V3(),_yU=v(0,1,0),headW=new V3();
 function drawHand(H){const J=H.h.joints;if(!H.src||!J||!J.wrist||J.wrist.visible===false)return false;
  for(let i=0;i<25;i++){const j=J[JN[i]];if(!j)return false;const r=j.jointRadius||.008;H.js.setMatrixAt(i,_mm.compose(j.position,j.quaternion,_ss.set(r,r,r)))}
  BONES.forEach(([a,b],k)=>{const ja=J[JN[a]],jb=J[JN[b]];_c.subVectors(jb.position,ja.position);const L=_c.length()||1e-4;_qq.setFromUnitVectors(_yU,_c.normalize());const r=Math.min(ja.jointRadius||.008,jb.jointRadius||.008)*.75;H.bs.setMatrixAt(k,_mm.compose(_a.addVectors(ja.position,jb.position).multiplyScalar(.5),_qq,_ss.set(r,L,r)))});
- H.js.instanceMatrix.needsUpdate=H.bs.instanceMatrix.needsUpdate=true;H.js.visible=H.bs.visible=true;return true}
+ H.js.instanceMatrix.needsUpdate=H.bs.instanceMatrix.needsUpdate=true;H.js.visible=H.bs.visible=!handMeshOK;H.on=true;return true}
 const jw=(H,n,out)=>dolly.localToWorld(out.copy(H.h.joints[n].position));
 function handRay(H,o,d){jw(H,'index-finger-phalanx-proximal',o);const xc=camera;xc.getWorldPosition(headW);xc.getWorldDirection(_t);const yaw=Math.atan2(-_t.x,-_t.z);
  _t.set(Math.cos(yaw),0,-Math.sin(yaw)).multiplyScalar(H.side==='left'?-.18:.18).add(headW);_t.y-=.22;d.subVectors(o,_t).normalize()}
@@ -800,7 +806,7 @@ function aimArc(o,d){const p=_a.copy(o),vel=_b.copy(d).multiplyScalar(9);let hit
 function teleport(t){camera.getWorldPosition(headW);dolly.position.x+=t.x-headW.x;dolly.position.z+=t.z-headW.z;dolly.position.y=standH(t.x,t.z);pulse(.3,30)}
 function pulse(a=.5,ms=40){const s=renderer.xr.getSession();if(!s)return;for(const src of s.inputSources){const h=src.gamepad&&src.gamepad.hapticActuators&&src.gamepad.hapticActuators[0];if(h&&h.pulse)try{h.pulse(a,ms)}catch(e){}}}
 function updateHands(dt,now){const on=renderer.xr.isPresenting;
- for(const H of HANDS){if(!on||!drawHand(H)){H.js.visible=H.bs.visible=false;if(H.side==='right'){arc.visible=ring.visible=false;tpTarget=null}H.pinch=false;continue}
+ for(const H of HANDS){if(!on||!drawHand(H)){H.js.visible=H.bs.visible=false;H.on=false;if(H.side==='right'){arc.visible=ring.visible=false;tpTarget=null}H.pinch=false;continue}
   const J=H.h.joints,dd=J['thumb-tip'].position.distanceTo(J['index-finger-tip'].position),was=H.pinch;H.pinch=was?dd<.04:dd<.02;handRay(H,_o,_d);
   if(H.side==='right'){if(H.pinch&&!wp.visible)aimArc(_o,_d);else{if(was&&!H.pinch&&tpTarget)teleport(tpTarget);arc.visible=ring.visible=false;tpTarget=null}}
   else if(H.pinch&&!wp.visible){_d.y=0;if(_d.lengthSq()>1e-4){_d.normalize();xrMoveBy(_d.x*2.3*dt,_d.z*2.3*dt)}}}
@@ -822,7 +828,7 @@ function drawWP(){const x=wpX;x.clearRect(0,0,512,540);x.fillStyle='rgba(14,16,4
   x.fillStyle=act?'#2a1030':'#eef0ff';x.font='700 27px "Zen Maru Gothic",sans-serif';x.textAlign='center';const ls=(typeof b.l==='function'?b.l():b.l).split('\n');ls.forEach((t,k)=>x.fillText(t,X+W/2,Y+Hh/2+(k-(ls.length-1)/2)*32));x.textAlign='left'});wpT.needsUpdate=true}
 function pressWP(i){wpPress=i;WB[i].a();pulse(.6,30);drawWP()}
 function updateWrist(on,now){let anchor=null,poke=null;if(!on){wp.visible=false;return}
- const L=HANDS.find(H=>H.js.visible&&H.side==='left'),R=HANDS.find(H=>H.js.visible&&H.side==='right');camera.getWorldPosition(headW);
+ const L=HANDS.find(H=>H.on&&H.side==='left'),R=HANDS.find(H=>H.on&&H.side==='right');camera.getWorldPosition(headW);
  if(L){const w=jw(L,'wrist',new V3()),im=jw(L,'index-finger-metacarpal',new V3()).sub(w),pm=jw(L,'pinky-finger-metacarpal',new V3()).sub(w);const f=Math.abs(_c.crossVectors(im,pm).normalize().dot(_t.subVectors(headW,w).normalize()));wpVis=wpVis?f>.35:f>.6;if(wpVis)anchor=w}
  else{const lc=CTRL.find(c=>c.userData.src&&!c.userData.src.hand&&c.userData.src.handedness==='left'),gp=lc&&lc.userData.src.gamepad;wpVis=!!(gp&&gp.buttons[1]&&gp.buttons[1].pressed);if(wpVis)anchor=lc.getWorldPosition(new V3())}
  if(R)poke=jw(R,'index-finger-tip',new V3());else{const rc=CTRL.find(c=>c.userData.src&&!c.userData.src.hand&&c.userData.src.handedness==='right');if(rc)poke=rc.getWorldPosition(new V3())}
@@ -856,7 +862,7 @@ const fmt={rain:x=>Math.round(x*100)+'%',xrs:x=>Math.round(x*100)+'%',scale:x=>M
 function setWeather(w){S.weather=w;Object.assign(S,WX[w]);syncUI();applyTime();save()}
 function syncUI(){document.querySelectorAll('#seg button').forEach(b=>b.classList.toggle('on',b.dataset.q===S.q));$('wx').textContent=WXL[S.weather]||'Custom';document.querySelectorAll('#wxseg button').forEach(b=>b.classList.toggle('on',b.dataset.w===S.weather));
  for(const k of ['scale','grass','cloudq','clouds','fog','flies','speed','rain','xrs']){$(k).value=S[k];$(k+'o').textContent=fmt[k](S[k])}
- $('shadow').value=String(S.shadow);$('tex').value=String(S.tex);$('terr').value=String(S.terr);for(const k of ['bloom','ao','aa','env','fx','snd'])$(k).checked=!!S[k];$('tod').value=S.tod}
+ $('shadow').value=String(S.shadow);$('hand').value=S.hand||'medium';$('tex').value=String(S.tex);$('terr').value=String(S.terr);for(const k of ['bloom','ao','aa','env','fx','snd'])$(k).checked=!!S[k];$('tod').value=S.tod}
 let busy=false;
 async function setPreset(q){if(busy)return;S.q=q;Object.assign(S,PRE[q]);syncUI();await rebuildTex();applySettings();syncUI()}
 async function rebuildTex(){if(S.tex===texSize)return;busy=true;$('load').classList.remove('gone');prog(.1,'Rebuilding textures…');await tick();await buildTextures(S.tex);prog(1,'');$('load').classList.add('gone');busy=false}
@@ -865,7 +871,7 @@ $('wxseg').innerHTML=WXN.map(w=>`<button data-w="${w}">${WXL[w]}</button>`).join
 $('wx').onclick=()=>setWeather(WXN[(WXN.indexOf(S.weather)+1)%WXN.length]);
 for(const k of ['scale','grass','cloudq','clouds','fog','flies','speed','rain','xrs'])$(k).addEventListener('input',e=>{S[k]=+e.target.value;$(k+'o').textContent=fmt[k](S[k]);if(k==='clouds'||k==='fog'||k==='rain'){S.weather='custom';$('wx').textContent='Custom';document.querySelectorAll('#wxseg button').forEach(b=>b.classList.remove('on'));applyTime()}else if(k==='xrs')save();else if(k==='cloudq')skyU.uOct.value=S.cloudq});
 for(const k of ['scale','grass','cloudq','clouds','fog','flies','speed'])$(k).addEventListener('change',()=>{applySettings()});
-$('shadow').onchange=e=>{S.shadow=+e.target.value;applySettings()};$('terr').onchange=e=>{S.terr=+e.target.value;applySettings()};$('tex').onchange=async e=>{S.tex=+e.target.value;await rebuildTex();save()};
+$('shadow').onchange=e=>{S.shadow=+e.target.value;applySettings()};$('hand').onchange=e=>{S.hand=e.target.value;handSkin.color.setHex(TONES[S.hand]);save()};$('terr').onchange=e=>{S.terr=+e.target.value;applySettings()};$('tex').onchange=async e=>{S.tex=+e.target.value;await rebuildTex();save()};
 for(const k of ['bloom','ao','aa','env','fx'])$(k).onchange=e=>{S[k]=e.target.checked;applySettings()};
 $('snd').onchange=e=>{S.snd=e.target.checked;sound(S.snd);save()};
 
