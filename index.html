@@ -34,7 +34,7 @@ canvas{display:block}
 
 <style>
 #ui{position:fixed;inset:0;pointer-events:none;z-index:5;padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom))}
-#ui.hide>*:not(#show){display:none!important}
+#ui.hide>*:not(#show):not(#joy){display:none!important}
 #ui>*{pointer-events:auto}
 #top{position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;pointer-events:none}
 #clock{pointer-events:none;text-shadow:0 2px 12px rgba(0,0,0,.6)}
@@ -56,7 +56,9 @@ canvas{display:block}
 #toast a{color:var(--acc)}
 #hint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(10,12,34,.55);padding:10px 18px;border-radius:999px;color:var(--ink);transition:opacity 1s;pointer-events:none;white-space:nowrap;font-size:14px}
 #hint.gone{opacity:0}
-#joy{position:absolute;left:22px;bottom:150px;width:124px;height:124px;border-radius:50%;border:2px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);display:none;touch-action:none}
+#joy{position:absolute;left:22px;bottom:150px;width:124px;height:124px;border-radius:50%;border:2px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);display:none;touch-action:none;transition:opacity .6s}
+#joy.idle{opacity:0}#joy.idle #knob{transition:none}
+#ui.hide #joy{bottom:max(36px,calc(env(safe-area-inset-bottom) + 24px))}
 #knob{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px;border-radius:50%;background:rgba(255,255,255,.35)}
 @media (pointer:coarse){#joy{display:block}}
 @media (max-width:640px){#bar{border-radius:18px}#quick button{padding:0 10px}#acts button{padding:0 12px}#joy{bottom:190px}}
@@ -129,7 +131,7 @@ canvas{display:block}
   <p>Pick an audio file from this device, or drop one onto the page. It plays on a loop and is saved in this browser so it comes back next visit. It is never uploaded.</p>
   <h3>Controls</h3>
   <p><b>Desktop</b>: drag or click to look, <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to walk, <kbd>Shift</kbd> to run, <kbd>T</kbd> plays time, <kbd>[</kbd> <kbd>]</kbd> step time, <kbd>H</kbd> hides the UI.</p>
-  <p><b>Phone and tablet</b>: joystick on the left to walk, drag anywhere else to look.</p>
+  <p><b>Phone and tablet</b>: joystick on the left to walk, drag anywhere else to look. The joystick stays when the UI is hidden and fades out after 5 seconds without moving. Touch the screen or its spot to bring it back.</p>
   <p><b>VR headset</b>: left stick walks, right stick snap-turns, right trigger moves time forward an hour, left trigger moves it back.</p>
   <p><b>Quest hand tracking</b>: put the controllers down and your hands appear as skinned 3D hands that follow every finger. Pick a skin tone under Detail. Pinch with your left hand to walk where it points. Pinch with your right hand to aim the arc, then let go to teleport. Turn your left palm toward your face to open the wrist menu, then poke its buttons with your right index finger. With controllers, hold the left grip to open the same menu.</p>
   <p><b>Lighting</b>: shadows and ambient occlusion are baked. Shadows are redrawn only when the time changes or you walk a long way, so they cost almost nothing per frame.</p>
@@ -726,9 +728,12 @@ cvs.addEventListener('pointermove',e=>{if(document.pointerLockElement===cvs){loo
 const endLook=e=>{if(e.pointerId===lookId){lookId=null;holdWalk=false}};cvs.addEventListener('pointerup',endLook);cvs.addEventListener('pointercancel',endLook);
 cvs.addEventListener('dblclick',()=>{if(!isMobile)try{const p=cvs.requestPointerLock();if(p&&p.catch)p.catch(()=>{})}catch(e){}});
 function look(dx,dy){if(cardboard&&devQ)return;const k=e=>e*(isMobile?.005:.0032);P.yaw-=k(dx);P.pitch=Math.max(-1.45,Math.min(1.45,P.pitch-k(dy)))}
-{const joy=$('joy'),kn=$('knob');let id=null;const mv=e=>{const r=joy.getBoundingClientRect();let x=(e.clientX-r.left-r.width/2)/(r.width/2),y=(e.clientY-r.top-r.height/2)/(r.height/2);const l=Math.hypot(x,y);if(l>1){x/=l;y/=l}joyX=x;joyY=y;kn.style.transform=`translate(${x*35}px,${y*35}px)`};
- joy.addEventListener('pointerdown',e=>{id=e.pointerId;joy.setPointerCapture(id);mv(e);hint(0)});joy.addEventListener('pointermove',e=>{if(e.pointerId===id)mv(e)});
- const up=e=>{if(e.pointerId===id){id=null;joyX=joyY=0;kn.style.transform=''}};joy.addEventListener('pointerup',up);joy.addEventListener('pointercancel',up)}
+{const joy=$('joy'),kn=$('knob');let id=null,jt=0;
+ const wake=()=>{joy.classList.remove('idle');clearTimeout(jt);jt=setTimeout(()=>{if(id===null&&!holdWalk)joy.classList.add('idle')},5000)};wake();
+ addEventListener('pointerdown',wake,true);addEventListener('keydown',wake);
+ const mv=e=>{wake();const r=joy.getBoundingClientRect();let x=(e.clientX-r.left-r.width/2)/(r.width/2),y=(e.clientY-r.top-r.height/2)/(r.height/2);const l=Math.hypot(x,y);if(l>1){x/=l;y/=l}joyX=x;joyY=y;kn.style.transform=`translate(${x*35}px,${y*35}px)`};
+ joy.addEventListener('pointerdown',e=>{id=e.pointerId;joy.setPointerCapture(id);mv(e);hint(0)});joy.addEventListener('pointerenter',wake);joy.addEventListener('pointermove',e=>{if(e.pointerId===id)mv(e)});
+ const up=e=>{if(e.pointerId===id){id=null;joyX=joyY=0;kn.style.transform='';wake()}};joy.addEventListener('pointerup',up);joy.addEventListener('pointercancel',up)}
 const RECTS=[[-32.25,-31.75,-104.3,-79.7],[-18.25,-17.75,-104.3,-79.7],[-32.2,-17.8,-104.3,-103.8],[-32.2,-27.5,-80.3,-79.7],[-22.5,-17.8,-80.3,-79.7]];
 function collide(nx,nz,ox,oz){nx=Math.max(-75,Math.min(8.5,nx));nz=Math.max(-400,Math.min(200,nz));
  const fk=Math.floor((nz-FZ0)/3);if((ox-FENCE_X)*(nx-FENCE_X)<=0&&fenceOK[fk])nx=ox;
