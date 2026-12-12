@@ -129,9 +129,15 @@ canvas{display:block}
   <p><b>Cardboard</b>: split-screen for phone viewers. Tilt to look where motion sensors are allowed, otherwise drag. Hold the screen to walk.</p>
 </aside>
 
+<script async src="https://cdn.jsdelivr.net/npm/es-module-shims@1.10.0/dist/es-module-shims.js"></script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script>
-window.addEventListener('error',e=>{const m=document.getElementById('lmsg');if(m&&!document.getElementById('load').classList.contains('gone'))m.textContent='Something went wrong: '+(e.message||'script error')});
+window.__booted=false;
+window.__err=m=>{if(window.__booted){const t=document.getElementById('toast');if(t){t.textContent=m;t.classList.add('on');setTimeout(()=>t.classList.remove('on'),8000)}return}const l=document.getElementById('lmsg');if(l)l.textContent=m};
+window.addEventListener('error',e=>window.__err('Something went wrong: '+(e.message||'a script failed to load')));
+window.addEventListener('unhandledrejection',e=>window.__err('Something went wrong: '+((e.reason&&e.reason.message)||e.reason)));
+setTimeout(()=>{if(window.__booted)return;let gl2=false;try{gl2=!!document.createElement('canvas').getContext('webgl2')}catch(e){}
+ window.__err(gl2?'Still loading. If this stays, update the browser or try Chrome or Safari. ('+navigator.userAgent.replace(/^Mozilla\/5.0 /,'').slice(0,90)+')':'This browser has WebGL 2 turned off or unsupported, which the scene needs. Try Chrome, or update Safari to iOS 16.4 or newer.')},30000);
 </script>
 <script type="module">
 import * as THREE from 'three';
@@ -182,6 +188,8 @@ renderer.toneMapping=THREE.ACESFilmicToneMapping;
 renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.xr.enabled=true;renderer.xr.setReferenceSpaceType('local-floor');
 document.body.prepend(renderer.domElement);
+renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();const low=S.q==='low';if(!low){Object.assign(S,PRE.low,{q:'low'});save()}
+ $('load').classList.remove('gone');$('lmsg').textContent=low?'The graphics memory ran out even on Low. Close other tabs and reload.':'The device ran out of graphics memory. Reloading on Low…';if(!low)setTimeout(()=>location.reload(),1800)});
 const maxAniso=renderer.capabilities.getMaxAnisotropy();
 const scene=new THREE.Scene();
 const camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.05,3000);
@@ -190,7 +198,7 @@ const U={time:{value:0}};
 scene.fog=new THREE.FogExp2(0x334,.002);
 
 /* ---------- textures ---------- */
-function dt(arr,N,srgb){const t=new THREE.DataTexture(arr,N,N,THREE.RGBAFormat);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=Math.min(maxAniso,16);if(srgb)t.colorSpace=THREE.SRGBColorSpace;t.needsUpdate=true;return t}
+function dt(arr,N,srgb){const t=new THREE.DataTexture(new Uint8Array(arr.buffer),N,N,THREE.RGBAFormat);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=Math.min(maxAniso,16);if(srgb)t.colorSpace=THREE.SRGBColorSpace;t.needsUpdate=true;return t}
 function genTex(N,fn,ns){const col=new Uint8ClampedArray(N*N*4),rg=new Uint8ClampedArray(N*N*4),H=new Float32Array(N*N),o={r:0,g:0,b:0,h:0,ro:1};
  for(let y=0;y<N;y++)for(let x=0;x<N;x++){fn(x/N,y/N,o);const i=y*N+x,k=i*4;col[k]=o.r*255;col[k+1]=o.g*255;col[k+2]=o.b*255;col[k+3]=255;rg[k]=255;rg[k+1]=o.ro*255;rg[k+3]=255;H[i]=o.h}
  const nm=new Uint8ClampedArray(N*N*4),sc=ns*N/256;
@@ -500,7 +508,7 @@ function updateEnv(now){if(!S.env){if(scene.environment){scene.environment=null}
 
 /* ---------- post ---------- */
 const composer=new EffectComposer(renderer);const rpass=new RenderPass(scene,camera);composer.addPass(rpass);
-const gtao=new GTAOPass(scene,camera,innerWidth,innerHeight);gtao.updateGtaoMaterial({radius:.6,distanceExponent:1.5,thickness:1,scale:1});composer.addPass(gtao);
+let gtao=null;
 const bloom=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),.5,.6,.85);composer.addPass(bloom);
 const grade=new ShaderPass({uniforms:{tDiffuse:{value:null},uTime:U.time,uOn:{value:1}},vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
  fragmentShader:`uniform sampler2D tDiffuse;uniform float uTime,uOn;varying vec2 vUv;void main(){vec4 c=texture2D(tDiffuse,vUv);vec2 q=vUv-.5;c.rgb*=1.-dot(q,q)*.75*uOn;float l=dot(c.rgb,vec3(.299,.587,.114));c.rgb+=vec3(-.004,.0,.012)*uOn*(1.-smoothstep(0.,.25,l));float n=fract(sin(dot(vUv*vec2(1733.,947.)+fract(uTime*7.31)*91.,vec2(12.9898,78.233)))*43758.5453);c.rgb+=(n-.5)*.06*uOn*(c.rgb+.015);gl_FragColor=c;}`});
@@ -514,7 +522,7 @@ function applySettings(){
  const shOn=S.shadow>0;if(renderer.shadowMap.enabled!==shOn){renderer.shadowMap.enabled=shOn;scene.traverse(o=>{if(o.material)[].concat(o.material).forEach(m=>m.needsUpdate=true)})}
  sun.castShadow=shOn;if(shOn&&sun.shadow.mapSize.x!==S.shadow){sun.shadow.mapSize.set(S.shadow,S.shadow);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null}}
  const ex=(PRE[S.q]||PRE.high).ext;Object.assign(sun.shadow.camera,{left:-ex,right:ex,top:ex,bottom:-ex,near:1,far:300});sun.shadow.camera.updateProjectionMatrix();sun.shadow.radius=S.shadow>=4096?3:2;
- gtao.enabled=!!S.ao;bloom.enabled=!!S.bloom;smaa.enabled=!!S.aa;grade.uniforms.uOn.value=S.fx?1:0;skyU.uOct.value=S.cloudq;skyU.uCloud.value=S.clouds;
+ if(S.ao&&!gtao){gtao=new GTAOPass(scene,camera,innerWidth,innerHeight);gtao.updateGtaoMaterial({radius:.6,distanceExponent:1.5,thickness:1,scale:1});composer.insertPass(gtao,1);composer.setSize(innerWidth,innerHeight)}if(gtao)gtao.enabled=!!S.ao;bloom.enabled=!!S.bloom;smaa.enabled=!!S.aa;grade.uniforms.uOn.value=S.fx?1:0;skyU.uOct.value=S.cloudq;skyU.uCloud.value=S.clouds;
  renderer.xr.setFramebufferScaleFactor((PRE[S.q]||PRE.high).xr);
  buildGrass(S.grass);buildFlies(S.flies);buildTerrain(S.terr);envDirty=true;applyTime();save()}
 
@@ -700,7 +708,7 @@ function sound(on){if(!on){if(AC){AC.close();AC=null;clearInterval(crTimer)}retu
 
 /* ---------- loop ---------- */
 function onResize(){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(!renderer.xr.isPresenting)applySettingsSize()}
-function applySettingsSize(){renderer.setSize(innerWidth,innerHeight);composer.setSize(innerWidth,innerHeight);stereo.setSize(innerWidth,innerHeight);gtao.setSize(innerWidth*pr,innerHeight*pr)}
+function applySettingsSize(){renderer.setSize(innerWidth,innerHeight);composer.setSize(innerWidth,innerHeight);stereo.setSize(innerWidth,innerHeight)}
 addEventListener('resize',onResize);
 const clock=new THREE.Clock();let fpsT=0,fpsN=0,running=true;
 const focus=new V3();
@@ -730,7 +738,7 @@ async function boot(){
  prog(.84,'Growing grass…');await tick();applySettings();
  prog(.95,'Lighting the moon…');await tick();applyTime();updatePlayer(0);renderer.compile(scene,camera);checkXR();
  frame(performance.now());prog(1,'');$('load').classList.add('gone');
- renderer.setAnimationLoop(t=>{if(running)frame(t)});
+ renderer.setAnimationLoop(t=>{if(running)frame(t)});window.__booted=true;
  if(S.snd)$('snd').checked=false,S.snd=false}
 window.ruins={setTod,setPreset:q=>setPreset(q),stop:()=>{running=false},render:()=>frame(performance.now()),look:(y,p)=>{P.yaw=y;P.pitch=p},move:(x,z)=>{P.x=x;P.z=z},S};
 boot().catch(e=>{prog(0,'Something went wrong: '+e.message);console.error(e)});
