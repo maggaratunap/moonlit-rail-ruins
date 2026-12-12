@@ -69,7 +69,7 @@ canvas{display:block}
   <div id="bar">
     <div id="trow"><button id="play" aria-label="Play time"><svg width="16" height="16" viewBox="0 0 16 16"><path id="playi" d="M3 1.5v13l11-6.5z" fill="currentColor"/></svg></button><input id="tod" type="range" min="0" max="24" step="0.01" value="18.1" aria-label="Time of day"></div>
     <div id="quick"><button data-t="5.6">Dawn</button><button data-t="12.5">Noon</button><button data-t="18.1">Dusk</button><button data-t="23">Night</button></div>
-    <div id="acts"><button id="wx">Clear</button><button id="gear">Graphics</button><button id="vr">Enter VR</button><button id="cb">Cardboard</button><button id="hide">Hide UI</button></div>
+    <div id="acts"><button id="tl">Timelapse</button><button id="hl">Hyperlapse</button><button id="wx">Clear</button><button id="gear">Graphics</button><button id="vr">Enter VR</button><button id="cb">Cardboard</button><button id="hide">Hide UI</button></div>
   </div>
   <button id="show">Show UI</button>
 </div>
@@ -119,7 +119,7 @@ canvas{display:block}
   <div class="row"><label for="fog">Haze</label><output id="fogo"></output><input id="fog" type="range" min="0" max="1" step="0.01"></div>
   <div class="row"><label for="rain">Drizzle</label><output id="raino"></output><input id="rain" type="range" min="0" max="1" step="0.01"></div>
   <div class="row"><label for="flies">Night lights</label><output id="flieso"></output><input id="flies" type="range" min="0" max="800" step="20"></div>
-  <div class="row"><label for="speed">Time speed</label><output id="speedo"></output><input id="speed" type="range" min="1" max="120" step="1"></div>
+  <div class="row"><label for="speed">Time speed</label><output id="speedo"></output><input id="speed" type="range" min="1" max="720" step="1"></div>
   <label class="tg">Ambient sound <input id="snd" type="checkbox"></label>
   <h3>Music</h3>
   <div class="row"><span>Background track</span><output id="mname">None loaded</output></div>
@@ -133,6 +133,7 @@ canvas{display:block}
   <p><b>VR headset</b>: left stick walks, right stick snap-turns, right trigger moves time forward an hour, left trigger moves it back.</p>
   <p><b>Quest hand tracking</b>: put the controllers down and your hands appear as skinned 3D hands that follow every finger. Pick a skin tone under Detail. Pinch with your left hand to walk where it points. Pinch with your right hand to aim the arc, then let go to teleport. Turn your left palm toward your face to open the wrist menu, then poke its buttons with your right index finger. With controllers, hold the left grip to open the same menu.</p>
   <p><b>Lighting</b>: shadows and ambient occlusion are baked. Shadows are redrawn only when the time changes or you walk a long way, so they cost almost nothing per frame.</p>
+  <p><b>Timelapse</b>: the Timelapse button cycles 1, 3 and 8 hours per second, and the clouds race along with it. Hyperlapse also walks you slowly down the line while time flies, turning around at the ends. Keys: <kbd>L</kbd> timelapse, <kbd>Y</kbd> hyperlapse. In VR, the wrist menu time button cycles play, 1, 3 and 8 hours per second, then pause.</p>
   <p><b>Weather</b>: Clear, Hazy, Overcast, Drizzle, Rain or Fog, from the Weather button or this panel. The cloud, haze and drizzle sliders fine-tune it. In VR the wrist menu has weather buttons on its bottom row.</p>
   <p><b>Music</b>: load a track under Music in this panel. In VR, the wrist menu has music play, pause and volume buttons.</p>
   <p><b>Cardboard</b>: split-screen for phone viewers. Tilt to look where motion sensors are allowed, otherwise drag. Hold the screen to walk.</p>
@@ -597,10 +598,10 @@ function buildFlies(N){if(N===fliesN)return;fliesN=N;if(flies){scene.remove(flie
 
 /* ---------- sky ---------- */
 const skyU={uSun:{value:v(0,.1,-1)},uMoon:{value:v(0,.5,-1).normalize()},uZen:{value:new THREE.Color()},uHor:{value:new THREE.Color()},uGlow:{value:new THREE.Color()},uCloudLit:{value:new THREE.Color()},uGround:{value:new THREE.Color()},
- uTime:U.time,uNight:{value:0},uCloud:{value:.45},uMoonUp:{value:1},uDay:{value:0},uOct:{value:5},uOver:{value:0}};
+ uTime:U.time,uSkyT:{value:0},uNight:{value:0},uCloud:{value:.45},uMoonUp:{value:1},uDay:{value:0},uOct:{value:5},uOver:{value:0}};
 const skyMat=new THREE.ShaderMaterial({uniforms:skyU,depthWrite:false,depthTest:false,side:THREE.BackSide,
  vertexShader:`varying vec3 vDir;void main(){vDir=position;vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position=p.xyww;}`,
- fragmentShader:`uniform vec3 uSun,uMoon,uZen,uHor,uGlow,uCloudLit,uGround;uniform float uTime,uNight,uCloud,uMoonUp,uDay,uOver;uniform int uOct;varying vec3 vDir;
+ fragmentShader:`uniform vec3 uSun,uMoon,uZen,uHor,uGlow,uCloudLit,uGround;uniform float uTime,uSkyT,uNight,uCloud,uMoonUp,uDay,uOver;uniform int uOct;varying vec3 vDir;
 float h21(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 vec2 h22(vec2 p){vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));q+=dot(q,q.yzx+33.33);return fract((q.xx+q.yz)*q.zy)*2.-1.;}
 float gn(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*f*(f*(f*6.-15.)+10.);
@@ -608,7 +609,7 @@ float gn(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*f*(f*(f*6.-15.)+10.);
 const mat2 R=mat2(.8,.6,-.6,.8);
 float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<8;i++){if(i>=uOct)break;s+=a*gn(p);p=R*p*2.03+vec2(1.7,9.2);a*=.5;}return s*.75+.5;}
 float fb3(vec2 p){float s=0.,a=.5;for(int i=0;i<3;i++){s+=a*gn(p);p=R*p*2.03+vec2(4.1,2.3);a*=.5;}return s*.8+.5;}
-float cloudN(vec2 p){vec2 w=vec2(fb3(p*.33+vec2(0.,uTime*.003)),fb3(p*.33+vec2(5.2,1.3-uTime*.002)));return fbm(p+(w-.5)*2.4);}
+float cloudN(vec2 p){vec2 w=vec2(fb3(p*.33+vec2(0.,uSkyT*.003)),fb3(p*.33+vec2(5.2,1.3-uSkyT*.002)));return fbm(p+(w-.5)*2.4);}
 vec3 stars(vec3 d){vec2 uv=vec2(atan(d.z,d.x),asin(clamp(d.y,-1.,1.)));vec3 acc=vec3(0);
  for(int l=0;l<2;l++){float sc=l==0?170.:360.;vec2 g=uv*sc;vec2 id=floor(g);vec2 f=fract(g)-.5;float r=h21(id+float(l)*17.1);
   if(r>.955){vec2 o=vec2(h21(id+3.1),h21(id+7.7))-.5;float dd=length(f-o*.6);float tw=.55+.45*sin(uTime*(1.5+r*5.)+r*90.);float b=smoothstep(.16,0.,dd)*(r-.955)*22.*tw*(l==0?2.2:.9);
@@ -633,10 +634,10 @@ void main(){vec3 d=normalize(vDir);float y=d.y,hy=max(y,0.);
    float ma=smoothstep(1.,.975,r)*uMoonUp;col=mix(col,vec3(.93,.96,1.)*br*1.1,ma*mix(.6,1.,uNight));}}
  if(y>-.04){
   float fade=smoothstep(-.02,.14,y);
-  vec2 cp=d.xz/(hy+.2)*1.15;cp.x*=.8;cp+=vec2(uTime*.008,uTime*.003);
+  vec2 cp=d.xz/(hy+.2)*1.15;cp.x*=.8;cp+=vec2(uSkyT*.008,uSkyT*.003);
   vec3 L=uDay>.01||uNight<.5?uSun:uMoon;vec2 ld=normalize(L.xz+1e-4);
   // high thin streaks, strongest in clear weather and at sunset
-  float ci=fb3(vec2(cp.x*.35,cp.y*1.9)+vec2(9.,uTime*.002));float cir=smoothstep(.52,.82,ci)*fade*(1.-uOver)*.55;
+  float ci=fb3(vec2(cp.x*.35,cp.y*1.9)+vec2(9.,uSkyT*.002));float cir=smoothstep(.52,.82,ci)*fade*(1.-uOver)*.55;
   col=mix(col,uCloudLit*(.55+.45*band)+uGlow*pow(sd,3.)*.5,cir*(.35+.65*(1.-uNight*.6)));
   if(uCloud>.01){
    float n=cloudN(cp);float lo=mix(.74,.18,uCloud),hi=lo+mix(.22,.42,uOver);
@@ -716,7 +717,7 @@ function applySettings(){
 /* ---------- player & input ---------- */
 const P={x:-2.25,z:30,yaw:0,pitch:.06,bob:0};const keys={};let joyX=0,joyY=0,lookId=null,lx=0,ly=0,cardboard=false,devQ=null,holdWalk=false;
 addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'&&e.target.type!=='range')return;keys[e.code]=true;
- if(e.code==='KeyT')togglePlay();if(e.code==='BracketRight')setTod(S.tod+.5);if(e.code==='BracketLeft')setTod(S.tod-.5);if(e.code==='KeyH')$('ui').classList.toggle('hide');
+ if(e.code==='KeyT')togglePlay();if(e.code==='KeyL')setTimelapse(TLS[(TLS.indexOf(tl)+1)%TLS.length]);if(e.code==='KeyY')setHyper(!hyper);if(e.code==='BracketRight')setTod(S.tod+.5);if(e.code==='BracketLeft')setTod(S.tod-.5);if(e.code==='KeyH')$('ui').classList.toggle('hide');
  const qk={Digit1:'low',Digit2:'medium',Digit3:'high',Digit4:'ultra',Digit5:'max'}[e.code];if(qk)setPreset(qk)});
 addEventListener('keyup',e=>{keys[e.code]=false});
 const cvs=renderer.domElement;
@@ -737,7 +738,7 @@ function collide(nx,nz,ox,oz){nx=Math.max(-75,Math.min(8.5,nx));nz=Math.max(-400
 const fwd=new V3(),xrPos=new V3(),xrPos2=new V3();let snapLatch=false;
 function updatePlayer(dt){
  const xr=renderer.xr.isPresenting;let mx=0,mz=0,run=keys.ShiftLeft||keys.ShiftRight;
- if(keys.KeyW||keys.ArrowUp)mz+=1;if(keys.KeyS||keys.ArrowDown)mz-=1;if(keys.KeyA||keys.ArrowLeft)mx-=1;if(keys.KeyD||keys.ArrowRight)mx+=1;mx+=joyX;mz-=joyY;if(holdWalk)mz+=1;
+ if(keys.KeyW||keys.ArrowUp)mz+=1;if(keys.KeyS||keys.ArrowDown)mz-=1;if(keys.KeyA||keys.ArrowLeft)mx-=1;if(keys.KeyD||keys.ArrowRight)mx+=1;mx+=joyX;mz-=joyY;if(holdWalk)mz+=1;if(hyper&&!xr){mz+=1;run=false}
  let yaw=P.yaw;
  if(xr){const xc=camera;xc.getWorldDirection(fwd);yaw=Math.atan2(-fwd.x,-fwd.z);const s=renderer.xr.getSession();
   for(const src of s.inputSources){const gp=src.gamepad;if(!gp||src.hand)continue;const ax=gp.axes;const x=ax.length>=4?ax[2]:ax[0]||0,y=ax.length>=4?ax[3]:ax[1]||0;
@@ -747,7 +748,7 @@ function updatePlayer(dt){
  const l=Math.hypot(mx,mz);if(l>1){mx/=l;mz/=l}
  const sp=(run?5.2:2.3)*dt,sy=Math.sin(yaw),cy=Math.cos(yaw);const dx=(-sy*mz+cy*mx)*sp,dz=(-cy*mz-sy*mx)*sp;
  if(xr)xrMoveBy(dx,dz);
- else{const [nx,nz]=collide(P.x+dx,P.z+dz,P.x,P.z);const moved=Math.hypot(nx-P.x,nz-P.z);P.x=nx;P.z=nz;P.bob+=moved*2.6;
+ else{const [nx,nz]=collide(P.x+dx,P.z+dz,P.x,P.z);const moved=Math.hypot(nx-P.x,nz-P.z);if(hyper&&moved<sp*.3&&!P.turn)P.turn=(P.turn||0)+Math.PI;if(P.turn){const st=Math.sign(P.turn)*Math.min(Math.abs(P.turn),dt*1.6);P.yaw+=st;P.turn-=st}P.x=nx;P.z=nz;P.bob+=moved*2.6;
   dolly.position.set(P.x,standH(P.x,P.z)+1.62+Math.sin(P.bob)*.025*Math.min(1,moved/dt/2),P.z);dolly.rotation.set(0,P.yaw,0);
   if(cardboard&&devQ)camera.quaternion.copy(devQ);else camera.rotation.set(P.pitch,0,0,'YXZ')}
  if(l>.05)hint(0)}
@@ -816,7 +817,7 @@ function updateHands(dt,now){const on=renderer.xr.isPresenting;
 const wpC=document.createElement('canvas');wpC.width=512;wpC.height=540;const wpX=wpC.getContext('2d'),wpT=new THREE.CanvasTexture(wpC);wpT.colorSpace=THREE.SRGBColorSpace;
 const WP_W=.2,WP_H=.2*540/512,wp=new THREE.Mesh(new THREE.PlaneGeometry(WP_W,WP_H),new THREE.MeshBasicMaterial({map:wpT,transparent:true,toneMapped:false,depthTest:false}));wp.renderOrder=20;wp.visible=false;scene.add(wp);
 const QS=['low','medium','high','ultra','max'];
-const WB=[{l:'Turn\nleft',a:()=>snapTurn(Math.PI/6)},{l:'Turn\nright',a:()=>snapTurn(-Math.PI/6)},{l:()=>playing?'Pause\ntime':'Play\ntime',a:togglePlay},
+const WB=[{l:'Turn\nleft',a:()=>snapTurn(Math.PI/6)},{l:'Turn\nright',a:()=>snapTurn(-Math.PI/6)},{l:()=>!playing?'Play\ntime':tl?'Lapse\n'+(tl/60)+' h/s':'Faster\ntime',a:()=>{if(!playing)togglePlay();else{const i=TLS.indexOf(tl);if(i===TLS.length-1)togglePlay();else setTimelapse(TLS[i+1])}}},
  {l:'−1 hour',a:()=>setTod(S.tod-1)},{l:'+1 hour',a:()=>setTod(S.tod+1)},{l:()=>'Quality\n'+S.q,a:()=>setPreset(QS[(QS.indexOf(S.q)+1)%5])},
  {l:()=>!bgmURL?'No music\nloaded':bgm.paused?'Music\nplay':'Music\npause',a:()=>{if(bgmURL)playBgm(bgm.paused)}},{l:'Volume\n−',a:()=>setVol(S.vol-.1)},{l:()=>'Volume +\n'+Math.round(S.vol*100)+'%',a:()=>setVol(S.vol+.1)},
  {l:'Weather\nback',a:()=>setWeather(WXN[(WXN.indexOf(S.weather)+WXN.length-1)%WXN.length])},{l:()=>'Weather\n'+(WXL[S.weather]||'Custom'),a:()=>setWeather(WXN[(WXN.indexOf(S.weather)+1)%WXN.length])},{l:'Weather\nnext',a:()=>setWeather(WXN[(WXN.indexOf(S.weather)+1)%WXN.length])}];
@@ -852,13 +853,17 @@ function toastLink(a,l,b){const t=$('toast');t.textContent='';t.append(a);const 
 let hinted=false;function hint(on){if(!on&&!hinted){hinted=true;$('hint').classList.add('gone')}}
 setTimeout(()=>hint(0),9000);
 function setTod(t){S.tod=((t%24)+24)%24;$('tod').value=S.tod;applyTime()}
-function togglePlay(){playing=!playing;$('play').classList.toggle('on',playing);$('playi').setAttribute('d',playing?'M3 2h3.5v12H3zM9.5 2H13v12H9.5z':'M3 1.5v13l11-6.5z')}
+let tl=0,hyper=false;const TLS=[0,60,180,480];
+const tlLabel=()=>tl?'Timelapse '+(tl/60)+' h/s':'Timelapse';
+function setTimelapse(m){tl=m;if(m&&!playing)togglePlay();if(!m&&playing&&!S.keepPlay)togglePlay();$('tl').textContent=tlLabel();$('tl').classList.toggle('on',!!tl);if(!m&&hyper)setHyper(false)}
+function setHyper(on){if(on&&renderer.xr.isPresenting){toast('Hyperlapse is off in VR to avoid motion sickness. Timelapse still works.');return}hyper=on;$('hl').classList.toggle('on',hyper);if(hyper&&!tl)setTimelapse(60);hint(0)}
+function togglePlay(){playing=!playing;if(!playing&&tl){tl=0;$('tl').textContent=tlLabel();$('tl').classList.remove('on');if(hyper){hyper=false;$('hl').classList.remove('on')}}$('play').classList.toggle('on',playing);$('playi').setAttribute('d',playing?'M3 2h3.5v12H3zM9.5 2H13v12H9.5z':'M3 1.5v13l11-6.5z')}
 $('tod').addEventListener('input',e=>setTod(+e.target.value));$('tod').addEventListener('change',save);
-$('play').onclick=togglePlay;document.querySelectorAll('#quick button').forEach(b=>b.onclick=()=>{setTod(+b.dataset.t);save()});
+$('play').onclick=togglePlay;$('tl').onclick=()=>setTimelapse(TLS[(TLS.indexOf(tl)+1)%TLS.length]);$('hl').onclick=()=>setHyper(!hyper);document.querySelectorAll('#quick button').forEach(b=>b.onclick=()=>{setTod(+b.dataset.t);save()});
 $('gear').onclick=()=>$('panel').classList.toggle('open');$('close').onclick=()=>$('panel').classList.remove('open');
 $('hide').onclick=()=>$('ui').classList.add('hide');$('show').onclick=()=>$('ui').classList.remove('hide');
 $('vr').onclick=enterVR;$('cb').onclick=toggleCardboard;
-const fmt={rain:x=>Math.round(x*100)+'%',xrs:x=>Math.round(x*100)+'%',scale:x=>Math.round(x*100)+'%',grass:x=>x>=1000?Math.round(x/1000)+'k':x,cloudq:x=>x+' octaves',clouds:x=>Math.round(x*100)+'%',fog:x=>Math.round(x*100)+'%',flies:x=>x,speed:x=>x+' min/s'};
+const fmt={rain:x=>Math.round(x*100)+'%',xrs:x=>Math.round(x*100)+'%',scale:x=>Math.round(x*100)+'%',grass:x=>x>=1000?Math.round(x/1000)+'k':x,cloudq:x=>x+' octaves',clouds:x=>Math.round(x*100)+'%',fog:x=>Math.round(x*100)+'%',flies:x=>x,speed:x=>x<60?x+' min/s':(x/60).toFixed(1)+' h/s'};
 function setWeather(w){S.weather=w;Object.assign(S,WX[w]);syncUI();applyTime();save()}
 function syncUI(){document.querySelectorAll('#seg button').forEach(b=>b.classList.toggle('on',b.dataset.q===S.q));$('wx').textContent=WXL[S.weather]||'Custom';document.querySelectorAll('#wxseg button').forEach(b=>b.classList.toggle('on',b.dataset.w===S.weather));
  for(const k of ['scale','grass','cloudq','clouds','fog','flies','speed','rain','xrs']){$(k).value=S[k];$(k+'o').textContent=fmt[k](S[k])}
@@ -910,7 +915,8 @@ const clock=new THREE.Clock();let fpsT=0,fpsN=0,running=true;
 const focus=new V3();
 function frame(now){
  const dt=Math.min(clock.getDelta(),.05);U.time.value+=dt;
- if(playing){setTod(S.tod+dt*S.speed/60)}
+ const rate=playing?(tl||S.speed):0;if(rate)setTod(S.tod+dt*rate/60);
+ skyU.uSkyT.value=(skyU.uSkyT.value+dt*(1+Math.min(rate,720)/18))%6e5;
  updateHands(dt,now||performance.now());updatePlayer(dt);
  const xr=renderer.xr.isPresenting;
  if(xr)camera.getWorldPosition(focus);else focus.copy(dolly.position);
